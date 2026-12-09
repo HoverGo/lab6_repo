@@ -29,7 +29,10 @@ collect /opt/lab6/state/os_release.txt os_release_lab6.txt
 
 ss -tuln >"$DEST/bundle_$STAMP/ss_tuln.txt" || true
 ufw status verbose >"$DEST/bundle_$STAMP/ufw_status.txt" 2>&1 || true
-systemctl is-active ssh sshd nginx ufw rsyslog 2>/dev/null >"$DEST/bundle_$STAMP/services.txt" || true
+systemctl is-active ssh sshd nginx postgresql ufw rsyslog 2>/dev/null >"$DEST/bundle_$STAMP/services.txt" || true
+mkdir -p "$DEST/bundle_$STAMP/pg_hba"
+cp -a /etc/postgresql/*/main/pg_hba.conf "$DEST/bundle_$STAMP/pg_hba/" 2>/dev/null || true
+# Пароль роли лежит только в /root и в архив отчёта не входит.
 
 collect /opt/lab6/state state_dir
 collect /etc/ssh/sshd_config sshd_config

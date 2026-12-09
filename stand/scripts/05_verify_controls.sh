@@ -4,7 +4,6 @@
 set -euo pipefail
 
 OUT=/opt/lab6/state/verify_$(date +%Y%m%d_%H%M%S).txt
-LAB_USER="labdefault"
 PASS=0
 FAIL=0
 
@@ -40,32 +39,55 @@ check "UFW активен" "ufw status | grep -qi active"
 check "Политика incoming deny" "ufw status verbose | grep -qi 'Default: deny (incoming)'"
 
 log ""
-log "--- УБИ.030: учётка по умолчанию ---"
-if id "$LAB_USER" >/dev/null 2>&1; then
-  STATUS=$(passwd -S "$LAB_USER" 2>/dev/null || true)
-  log "passwd -S: $STATUS"
-  # L = locked
-  if echo "$STATUS" | awk '{print $2}' | grep -q 'L'; then
-    log "[PASS] Учётка $LAB_USER заблокирована"
-    PASS=$((PASS + 1))
-  else
-    log "[FAIL] Учётка $LAB_USER не заблокирована"
-    FAIL=$((FAIL + 1))
-  fi
-  SHELL_NOW=$(getent passwd "$LAB_USER" | cut -d: -f7)
-  if [ "$SHELL_NOW" = "/usr/sbin/nologin" ] || [ "$SHELL_NOW" = "/bin/false" ]; then
-    log "[PASS] Shell $LAB_USER = $SHELL_NOW"
-    PASS=$((PASS + 1))
-  else
-    log "[FAIL] Shell $LAB_USER всё ещё интерактивный: $SHELL_NOW"
-    FAIL=$((FAIL + 1))
-  fi
+log "--- УБИ.030: роль postgres из пакета ---"
+if id postgres >/dev/null 2>&1; then
+  log "[PASS] Пользователь postgres есть (его создаёт пакет, не стенд)"
+  PASS=$((PASS + 1))
+  log "$(getent passwd postgres)"
 else
-  log "[PASS] Учётка $LAB_USER отсутствует"
+  log "[FAIL] Пользователь postgres отсутствует"
+  FAIL=$((FAIL + 1))
+fi
+
+shopt -s nullglob
+hba_files=(/etc/postgresql/*/main/pg_hba.conf)
+shopt -u nullglob
+if [ "${#hba_files[@]}" -eq 0 ]; then
+  log "[FAIL] pg_hba.conf не найден"
+  FAIL=$((FAIL + 1))
+else
+  log "--- local pg_hba ---"
+  grep -E '^[[:space:]]*local[[:space:]]' "${hba_files[@]}" | tee -a "$OUT" || true
+  if grep -E '^[[:space:]]*local[[:space:]]' "${hba_files[@]}" | grep -Eq '[[:space:]](peer|trust)[[:space:]]*$'; then
+    log "[FAIL] Локальный метод всё ещё peer или trust"
+    FAIL=$((FAIL + 1))
+  elif grep -E '^[[:space:]]*local[[:space:]]' "${hba_files[@]}" | grep -Eq '[[:space:]]scram-sha-256[[:space:]]*$'; then
+    log "[PASS] Локальный метод scram-sha-256"
+    PASS=$((PASS + 1))
+  else
+    log "[FAIL] В local-строках нет scram-sha-256"
+    FAIL=$((FAIL + 1))
+  fi
+fi
+
+if sudo -u postgres env -u PGPASSWORD psql -w -c 'SELECT 1' >/dev/null 2>&1; then
+  log "[FAIL] Вход под postgres без пароля всё ещё проходит"
+  FAIL=$((FAIL + 1))
+else
+  log "[PASS] Вход под postgres без пароля закрыт"
   PASS=$((PASS + 1))
 fi
 
-check "Файл LAB credentials удалён" "[ ! -f /opt/lab6/state/demo_default_credentials.txt ]"
+if ss -tuln | grep -E '0\.0\.0\.0:5432|\[::\]:5432|\*:5432' >/dev/null 2>&1; then
+  log "[FAIL] PostgreSQL слушает не только localhost"
+  FAIL=$((FAIL + 1))
+else
+  log "[PASS] PostgreSQL не слушает все интерфейсы"
+  PASS=$((PASS + 1))
+fi
+
+check "Файл старых LAB credentials отсутствует" "[ ! -f /opt/lab6/state/demo_default_credentials.txt ]"
+check "Пароль роли не лежит в каталоге отчёта" "[ ! -f /opt/lab6/state/postgres_role_password.txt ]"
 check "PermitEmptyPasswords no" "grep -Eq '^PermitEmptyPasswords[[:space:]]+no' /etc/ssh/sshd_config"
 
 log ""

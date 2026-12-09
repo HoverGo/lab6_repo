@@ -39,6 +39,7 @@ echo "[01] Установка компонентов стенда из репо�
 apt-get install -y \
   openssh-server \
   nginx \
+  postgresql \
   ufw \
   rsyslog \
   auditd \
@@ -51,6 +52,9 @@ apt-get install -y \
 echo "[01] Включение служб..."
 systemctl enable --now ssh || systemctl enable --now sshd
 systemctl enable --now nginx
+# PostgreSQL из репозитория сам создаёт ОС-пользователя и роль postgres.
+# Пароль роли не задаём и pg_hba.conf не меняем: локальный метод peer - состояние поставки.
+systemctl enable --now postgresql
 systemctl enable --now rsyslog || true
 systemctl enable --now auditd || true
 
